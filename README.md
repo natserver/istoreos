@@ -1,4 +1,4 @@
-# iStoreOS for 京东云亚瑟 AX1800 Pro（RE-SS-01）
+# iStoreOS for 京东云亚瑟 AX1800 Pro（RE-SS-01）25.12优先1G内存
 
 基于 [iStoreOS](https://github.com/istoreos) `25.12` 分支，适配 **京东云亚瑟 AX1800 Pro（内部型号 RE-SS-01，IPQ6000，eMMC）** 的独立构建仓库，通过 GitHub Actions 自动编译固件。
 
@@ -9,7 +9,7 @@
 | 设备名 | 京东云亚瑟 AX1800 Pro |
 | 内部型号 | JDCloud RE-SS-01 |
 | SoC | Qualcomm IPQ6000（四核 Cortex-A53） |
-| 内存 | 512 MB / 1024MB |25.12优先1G内存
+| 内存 | 512 MB / 1024MB |
 | 存储 | eMMC（无 NAND） |
 | OpenWrt 标识 | `jdcloud_re-ss-01` |
 | 目标子架构 | `qualcommax / ipq60xx` |
