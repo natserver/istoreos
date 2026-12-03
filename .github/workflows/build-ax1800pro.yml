@@ -30,6 +30,73 @@ jobs:
         with:
           fetch-depth: 1
 
+      - name: 清理超过 3 个月的旧发行版 (Prune releases older than 3 months)
+        # 【为什么放在最前面】
+        # 清理只依赖 GitHub API，与本次编译成败无关：
+        #   · 编译失败时也照常执行，不会因为长时间构建失败而漏掉清理；
+        #   · 日志里几秒就能看到结果，不必等 85 分钟构建跑完。
+        # 规则：发行版只保留最近 3 个月，超期的 Release 连同其 tag 一起删除。
+        # 本步失败不影响构建（continue-on-error），避免 API 抖动把好固件判成失败。
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          KEEP_MONTHS: '3'
+        run: |
+          set -u
+          cutoff=$(date -u -d "-${KEEP_MONTHS} months" +%Y-%m-%dT%H:%M:%SZ)
+          echo "保留最近 ${KEEP_MONTHS} 个月；早于 $cutoff 的发行版将删除"
+
+          # 用 gh 内置 --jq（gojq）取出「tag + 发布时间」，不额外依赖 runner 上的 jq。
+          # 草稿（draft）跳过，避免误删未发布版本；publishedAt 为空时退回 createdAt。
+          if ! gh release list --repo "$REPO" --limit 500 \
+              --json tagName,publishedAt,createdAt,isDraft \
+              --jq '.[] | select(.isDraft | not) | [.tagName, (.publishedAt // .createdAt // "")] | @tsv' \
+            > all.tsv; then
+            echo "::error::读取发行版列表失败（gh release list 未成功）"
+            exit 1
+          fi
+          echo "当前发行版数量：$(wc -l < all.tsv | tr -d ' ')"
+
+          : > expired.tsv
+          while IFS=$'\t' read -r tag published; do
+            if [ -z "$tag" ] || [ -z "$published" ]; then
+              continue
+            fi
+            # ISO8601 定长格式，按字符串比较即等价于按时间比较
+            if [[ "$published" < "$cutoff" ]]; then
+              printf '%s\t%s\n' "$tag" "$published" >> expired.tsv
+            fi
+          done < all.tsv
+
+          n=$(wc -l < expired.tsv | tr -d ' ')
+          if [ "$n" -eq 0 ]; then
+            echo "没有超过 ${KEEP_MONTHS} 个月的发行版，无需清理。"
+            {
+              echo "### 发行版清理"
+              echo "- 保留窗口：最近 ${KEEP_MONTHS} 个月（截止 $cutoff）"
+              echo "- 删除数量：0"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          echo "共 $n 个待删除："
+          cat expired.tsv
+          while IFS=$'\t' read -r tag published; do
+            [ -z "$tag" ] && continue
+            echo "::group::删除 $tag（发布于 $published）"
+            # --cleanup-tag 连同 tag 一起删，否则 tag 会残留成孤儿
+            gh release delete "$tag" --repo "$REPO" --yes --cleanup-tag \
+              || echo "::warning::删除 $tag 失败，留待下次构建重试"
+            echo "::endgroup::"
+          done < expired.tsv
+          echo "清理完成：处理 $n 个超期发行版。"
+          {
+            echo "### 发行版清理"
+            echo "- 保留窗口：最近 ${KEEP_MONTHS} 个月（截止 $cutoff）"
+            echo "- 删除数量：$n"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: 规范化 vendored 包行尾 (Normalize vendored line endings)
         run: |
           # 【为什么必须有这一步】
